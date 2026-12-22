@@ -74,6 +74,19 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.foundation.lazy.rememberLazyListState
 
+/**
+ * Online refinement needs a Gemini API key compiled into the build. Release builds from CI
+ * carry none, so the UI must not promise Gemini there; the on-device formatter still works.
+ */
+internal fun isGeminiRefinementConfigured(apiKey: String): Boolean {
+    val key = apiKey.trim()
+    return key.isNotEmpty() && key != "YOUR_API_KEY_HERE" && !key.startsWith("YOUR_")
+}
+
+private val geminiRefinementAvailable: Boolean by lazy {
+    isGeminiRefinementConfigured(com.omni.noteplus.BuildConfig.GEMINI_API_KEY)
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AddEditNoteScreen(
@@ -330,8 +343,8 @@ fun AddEditNoteScreen(
     }
 
     suspend fun refineTextWithAI(prompt: String): String = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-        val apiKey = com.omni.noteplus.BuildConfig.GEMINI_API_KEY
-        if (apiKey.isBlank() || apiKey == "YOUR_API_KEY_HERE" || apiKey.startsWith("YOUR_")) {
+        val apiKey = com.omni.noteplus.BuildConfig.GEMINI_API_KEY.trim()
+        if (!geminiRefinementAvailable) {
             return@withContext "Error: " + context.getString(R.string.ai_refinement_unavailable)
         }
 
@@ -1601,7 +1614,7 @@ fun AddEditNoteScreen(
                                 )
                             }
                             Text(
-                                "AI Voice Dictation",
+                                if (geminiRefinementAvailable) "AI Voice Dictation" else "Voice Dictation",
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -1658,6 +1671,14 @@ fun AddEditNoteScreen(
                             )
                         }
                     }
+
+                    // Prominent disclosure: dictation audio leaves the app through the
+                    // device's speech-recognition service, which may process it remotely.
+                    Text(
+                        text = "Speech recognition uses your device's recognition service. Depending on that service, your audio may be processed on Google's servers.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
 
                     // Transcribed Text Display Area
                     OutlinedTextField(
@@ -1722,8 +1743,7 @@ fun AddEditNoteScreen(
                                 } else {
                                     coroutineScope.launch {
                                         isAiRefining = true
-                                        val apiKey = com.omni.noteplus.BuildConfig.GEMINI_API_KEY
-                                        if (apiKey.isBlank() || apiKey == "YOUR_API_KEY_HERE" || apiKey.startsWith("YOUR_")) {
+                                        if (!geminiRefinementAvailable) {
                                             dictationStatusMessage = "Applying Smart Local formatting (offline)..."
                                             delay(500)
                                             dictatedText = localRefineText(dictatedText)
@@ -1766,7 +1786,10 @@ fun AddEditNoteScreen(
                                 )
                             }
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Smart Format", fontWeight = FontWeight.Bold)
+                            Text(
+                                if (geminiRefinementAvailable) "Smart Format" else "Smart Format (on-device)",
+                                fontWeight = FontWeight.Bold
+                            )
                         }
                     }
 
@@ -1983,7 +2006,12 @@ fun AddEditNoteScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            PremiumInteractiveCard(title = "AI Voice Dictation", description = "Transcribe and clean up voice notes with Gemini AI", iconType = OmniIconType.MIC, tint = MaterialTheme.colorScheme.primary) { showPremiumToolsDialog = false; checkAndRequestDictation() }
+                            PremiumInteractiveCard(
+                                title = if (geminiRefinementAvailable) "AI Voice Dictation" else "Voice Dictation",
+                                description = if (geminiRefinementAvailable) "Transcribe and clean up voice notes with Gemini AI" else "Transcribe speech and tidy it up on your device",
+                                iconType = OmniIconType.MIC,
+                                tint = MaterialTheme.colorScheme.primary
+                            ) { showPremiumToolsDialog = false; checkAndRequestDictation() }
                             PremiumInteractiveCard(title = "Text color & highlight", description = "Format with tailored backgrounds & text highlights", iconType = OmniIconType.PALETTE, tint = MaterialTheme.colorScheme.primary) { wizardTextToFormat = contentValue.text.substring(contentValue.selection.min, contentValue.selection.max); showPremiumToolsDialog = false; showColorHighlightWizard = true }
                             PremiumInteractiveCard(title = "Insert table", description = "Insert customized grid spreadsheets dynamically", iconType = OmniIconType.GRID_ON, tint = MaterialTheme.colorScheme.secondary) { showPremiumToolsDialog = false; showTableGeneratorDialog = true }
                             PremiumInteractiveCard(title = "Attach file", description = "Attach PDF, ZIP or spreadsheet documents safely", iconType = OmniIconType.ATTACH_FILE, tint = MaterialTheme.colorScheme.tertiary) { showPremiumToolsDialog = false; filePickerLauncher.launch("*/*") }
